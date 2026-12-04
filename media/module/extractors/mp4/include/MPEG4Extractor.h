@@ -190,7 +190,7 @@ private:
     status_t parseChannelCountSampleRate(
             off64_t *offset, uint16_t *channelCount, uint16_t *sampleRate);
     status_t parseAC3SpecificBox(off64_t offset);
-    status_t parseEAC3SpecificBox(off64_t offset);
+    status_t parseEAC3SpecificBox(off64_t offset, off64_t sampleEntrySize);
     status_t parseAC4SpecificBox(off64_t offset);
     status_t parseALACSampleEntry(off64_t *offset);
     void adjustRawDefaultFrameSize();
