@@ -3354,7 +3354,7 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
         {
             *offset += chunk_size;
             // bypass ec-3 if parse fail
-            if (parseEAC3SpecificBox(data_offset) != OK) {
+            if (parseEAC3SpecificBox(data_offset, chunk_data_size) != OK) {
                 if (mLastTrack != NULL) {
                     ALOGW("Fail to parse ec-3");
                     mLastTrack->skipTrack = true;
@@ -3865,8 +3865,10 @@ status_t MPEG4Extractor::parseAC4SpecificBox(off64_t offset) {
     return OK;
 }
 
-status_t MPEG4Extractor::parseEAC3SpecificBox(off64_t offset) {
-    if (mLastTrack == NULL) {
+status_t MPEG4Extractor::parseEAC3SpecificBox(off64_t offset, off64_t sampleEntrySize) {
+    constexpr off64_t kAudioSampleEntrySize = 28;
+    constexpr uint32_t kBoxHeaderSize = 8;
+    if (mLastTrack == NULL || sampleEntrySize < kAudioSampleEntrySize + kBoxHeaderSize) {
         return ERROR_MALFORMED;
     }
 
@@ -3876,17 +3878,16 @@ status_t MPEG4Extractor::parseEAC3SpecificBox(off64_t offset) {
         return status;
     }
     uint32_t size;
-    // + 4-byte size
-    // + 4-byte type
-    // + 3-byte payload
-    const uint32_t kEAC3SpecificBoxMinSize = 11;
+    // The payload starts with two bytes of stream information and one substream.
+    const uint32_t kEAC3SpecificBoxMinSize = kBoxHeaderSize + 5;
     // 13 + 3 + (8 * (2 + 5 + 5 + 3 + 1 + 3 + 4 + (14 * 9 + 1))) bits == 152 bytes theoretical max
     // calculated from the required bits read below as well as the maximum number of independent
     // and dependant sub streams you can have
     const uint32_t kEAC3SpecificBoxMaxSize = 152;
     if (!mDataSource->getUInt32(offset, &size) ||
         size < kEAC3SpecificBoxMinSize ||
-        size > kEAC3SpecificBoxMaxSize) {
+        size > kEAC3SpecificBoxMaxSize ||
+        size > sampleEntrySize - kAudioSampleEntrySize) {
         ALOGE("MPEG4Extractor: error while reading eac-3 block: cannot read specific box size");
         return ERROR_MALFORMED;
     }
@@ -3899,18 +3900,19 @@ status_t MPEG4Extractor::parseEAC3SpecificBox(off64_t offset) {
     }
 
     offset += 4;
-    uint8_t* chunk = new (std::nothrow) uint8_t[size];
+    const uint32_t payloadSize = size - kBoxHeaderSize;
+    uint8_t* chunk = new (std::nothrow) uint8_t[payloadSize];
     if (chunk == NULL) {
         return ERROR_MALFORMED;
     }
 
-    if (mDataSource->readAt(offset, chunk, size) != (ssize_t)size) {
+    if (mDataSource->readAt(offset, chunk, payloadSize) != (ssize_t)payloadSize) {
         ALOGE("MPEG4Extractor: error while reading eac-3 specific block: bitstream fields");
         delete[] chunk;
         return ERROR_MALFORMED;
     }
 
-    ABitReader br(chunk, size);
+    ABitReader br(chunk, payloadSize);
     static const unsigned channelCountTable[] = {2, 1, 2, 3, 3, 4, 4, 5};
     static const unsigned sampleRateTable[] = {48000, 44100, 32000};
 
